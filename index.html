@@ -131,7 +131,27 @@ let hoverX = null, hoverY = null;
 
 function fmtDate(sec) {
   const d = new Date(sec * 1000);
-  return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const utc = d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const ist = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(d) + " IST";
+  return `${utc}  ·  ${ist}`;
+}
+
+function fmtAxisTick(sec) {
+  const d = new Date(sec * 1000);
+  const tf = tfSel.value || "D1";
+  if (tf === "D1" || tf === "W1") {
+    return d.toISOString().slice(0, 10);
+  }
+  const uHm = d.toISOString().slice(11, 16);
+  const iHm = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(d);
+  const md = d.toISOString().slice(5, 10);
+  return `${md} ${uHm}U / ${iHm}I`;
 }
 
 function fmtPrice(p) {
@@ -271,13 +291,12 @@ function draw() {
   ctx.fillStyle = "#ffffff";
   ctx.fillText(fmtPrice(last[4]), plotW + 6, lastY + 4);
 
-  // Date ticks
+  // Date/Time ticks (shows both UTC and IST on intraday timeframes)
   ctx.fillStyle = "#8b949e";
-  const tickEvery = Math.max(1, Math.floor(slice.length / 6));
+  const tickEvery = Math.max(1, Math.floor(slice.length / 5));
   for (let i = 0; i < slice.length; i += tickEvery) {
     const x = i * stepX;
-    const lbl = new Date(slice[i][0] * 1000).toISOString().slice(0, 10);
-    ctx.fillText(lbl, x + 2, h - 8);
+    ctx.fillText(fmtAxisTick(slice[i][0]), x + 2, h - 8);
   }
 
   // Crosshair
