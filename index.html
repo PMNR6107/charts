@@ -86,6 +86,10 @@
     <button id="btnZoomOut">−</button>
     <button id="btnZoomIn">+</button>
     <button id="btnLatest" title="Jump back to latest candle">→| Latest</button>
+    <div class="sep"></div>
+    <button id="btnLongBox" title="Click chart to place a Long TP/SL box">↗ Long Box</button>
+    <button id="btnShortBox" title="Click chart to place a Short TP/SL box">↘ Short Box</button>
+    <button id="btnClearBoxes" title="Remove all TP/SL boxes">✕ Clear</button>
   </div>
 
   <div class="hud">
@@ -111,6 +115,9 @@ const btnReset = document.getElementById("btnReset");
 const btnZoomIn = document.getElementById("btnZoomIn");
 const btnZoomOut = document.getElementById("btnZoomOut");
 const btnLatest = document.getElementById("btnLatest");
+const btnLongBox = document.getElementById("btnLongBox");
+const btnShortBox = document.getElementById("btnShortBox");
+const btnClearBoxes = document.getElementById("btnClearBoxes");
 const speedRange = document.getElementById("speedRange");
 const speedLbl = document.getElementById("speedLbl");
 const ohlcHud = document.getElementById("ohlcHud");
@@ -128,6 +135,12 @@ let dragStartX = 0;
 let dragStartPan = 0;
 let timer = null;
 let hoverX = null, hoverY = null;
+// Risk/Reward TP/SL Position Boxes
+let drawMode = null;    // null | "long" | "short"
+let posBoxes = [];      // [{ side, tStart, tEnd, entry, tp, sl }]
+let dragBox = null;     // { box, handle: "tp"|"sl"|"entry"|"right" }
+let lastLo = 0, lastHi = 1, lastPlotW = 1, lastPlotH = 1, lastPadT = 18;
+let lastFirstVis = 0, lastStepX = 1;
 
 function fmtDate(sec) {
   const d = new Date(sec * 1000);
@@ -254,7 +267,15 @@ function draw() {
   }
   const margin = Math.max((hi - lo) * 0.08, 1e-5);
   lo -= margin; hi += margin;
+  lastLo = lo; lastHi = hi; lastPlotW = plotW; lastPlotH = plotH; lastPadT = padT;
+  lastFirstVis = firstVis; lastStepX = plotW / visibleCount;
   const yOf = (p) => padT + ((hi - p) / (hi - lo)) * plotH;
+  const xOfTime = (tSec) => {
+    for (let i = 0; i < slice.length; i++) {
+      if (slice[i][0] >= tSec) return i * lastStepX;
+    }
+    return slice.length * lastStepX;
+  };
 
   // Grid + price axis
   ctx.strokeStyle = "#1f2630";
@@ -286,6 +307,35 @@ function draw() {
     const yTop = Math.min(yO, yC);
     const bH = Math.max(1, Math.abs(yC - yO));
     ctx.fillRect(x - bodyW / 2, yTop, bodyW, bH);
+  }
+
+  // Draw Long/Short TP & SL Position Boxes
+  for (const bx of posBoxes) {
+    const x1 = Math.max(0, xOfTime(bx.tStart));
+    const x2 = Math.min(plotW, Math.max(x1 + 36, xOfTime(bx.tEnd)));
+    if (x2 <= 0 || x1 >= plotW) continue;
+    const bw = x2 - x1;
+    const yE = yOf(bx.entry), yTP = yOf(bx.tp), ySL = yOf(bx.sl);
+    // TP zone (green)
+    ctx.fillStyle = "rgba(38, 166, 154, 0.24)";
+    ctx.fillRect(x1, Math.min(yE, yTP), bw, Math.max(1, Math.abs(yTP - yE)));
+    ctx.strokeStyle = "#26a69a";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x1, Math.min(yE, yTP), bw, Math.max(1, Math.abs(yTP - yE)));
+    // SL zone (red)
+    ctx.fillStyle = "rgba(239, 83, 80, 0.24)";
+    ctx.fillRect(x1, Math.min(yE, ySL), bw, Math.max(1, Math.abs(ySL - yE)));
+    ctx.strokeStyle = "#ef5350";
+    ctx.strokeRect(x1, Math.min(yE, ySL), bw, Math.max(1, Math.abs(ySL - yE)));
+    // Labels
+    const risk = Math.abs(bx.entry - bx.sl);
+    const reward = Math.abs(bx.tp - bx.entry);
+    const rr = risk > 0 ? (reward / risk).toFixed(2) : "—";
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(`TP ${fmtPrice(bx.tp)}`, x1 + 5, yTP + (bx.side === "long" ? 12 : -4));
+    ctx.fillText(`${bx.side.toUpperCase()} ${fmtPrice(bx.entry)}  (R:R ${rr})`, x1 + 5, yE - 4);
+    ctx.fillText(`SL ${fmtPrice(bx.sl)}`, x1 + 5, ySL + (bx.side === "long" ? -4 : 12));
   }
 
   // Current candle line
@@ -348,7 +398,69 @@ function _panByPixels(dx) {
   draw();
 }
 
+function _priceOfY(y) {
+  return lastHi - ((y - lastPadT) / Math.max(lastPlotH, 1)) * (lastHi - lastLo);
+}
+function _setDrawMode(m) {
+  drawMode = (drawMode === m) ? null : m;
+  btnLongBox.classList.toggle("primary", drawMode === "long");
+  btnShortBox.classList.toggle("primary", drawMode === "short");
+  canvas.style.cursor = drawMode ? "cell" : "crosshair";
+}
+btnLongBox.onclick = () => _setDrawMode("long");
+btnShortBox.onclick = () => _setDrawMode("short");
+btnClearBoxes.onclick = () => { posBoxes = []; _setDrawMode(null); draw(); };
+
+function _hitTestBox(x, y) {
+  const endVis = curIdx - panOffset;
+  const slice = bars.slice(lastFirstVis, endVis + 1);
+  const xOfT = (tSec) => {
+    for (let i = 0; i < slice.length; i++) if (slice[i][0] >= tSec) return i * lastStepX;
+    return slice.length * lastStepX;
+  };
+  for (let i = posBoxes.length - 1; i >= 0; i--) {
+    const bx = posBoxes[i];
+    const x1 = Math.max(0, xOfT(bx.tStart));
+    const x2 = Math.min(lastPlotW, Math.max(x1 + 36, xOfT(bx.tEnd)));
+    if (x < x1 - 6 || x > x2 + 6) continue;
+    const yTP = lastPadT + ((lastHi - bx.tp) / (lastHi - lastLo)) * lastPlotH;
+    const ySL = lastPadT + ((lastHi - bx.sl) / (lastHi - lastLo)) * lastPlotH;
+    const yE = lastPadT + ((lastHi - bx.entry) / (lastHi - lastLo)) * lastPlotH;
+    if (Math.abs(y - yTP) <= 8) return { box: bx, handle: "tp" };
+    if (Math.abs(y - ySL) <= 8) return { box: bx, handle: "sl" };
+    if (Math.abs(y - yE) <= 8) return { box: bx, handle: "entry" };
+    if (Math.abs(x - x2) <= 8 && y >= Math.min(yTP, ySL) && y <= Math.max(yTP, ySL)) return { box: bx, handle: "right" };
+  }
+  return null;
+}
+
 canvas.addEventListener("mousedown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (drawMode && bars.length) {
+    const endVis = curIdx - panOffset;
+    const idxHover = Math.max(0, Math.min(bars.length - 1, lastFirstVis + Math.floor(x / Math.max(lastStepX, 1e-6))));
+    const tStart = bars[idxHover][0];
+    const tEnd = bars[Math.min(bars.length - 1, idxHover + 15)][0];
+    const entry = _priceOfY(y);
+    const unit = (lastHi - lastLo) * 0.10;
+    const tp = drawMode === "long" ? entry + unit * 2 : entry - unit * 2;
+    const sl = drawMode === "long" ? entry - unit : entry + unit;
+    posBoxes.push({ side: drawMode, tStart, tEnd, entry, tp, sl });
+    _setDrawMode(null);
+    draw();
+    return;
+  }
+
+  const hit = _hitTestBox(x, y);
+  if (hit) {
+    dragBox = hit;
+    canvas.style.cursor = hit.handle === "right" ? "ew-resize" : "ns-resize";
+    return;
+  }
+
   isDragging = true;
   dragStartX = e.clientX;
   dragStartPan = panOffset;
@@ -356,12 +468,23 @@ canvas.addEventListener("mousedown", (e) => {
 });
 window.addEventListener("mouseup", () => {
   isDragging = false;
-  canvas.style.cursor = "crosshair";
+  dragBox = null;
+  canvas.style.cursor = drawMode ? "cell" : "crosshair";
 });
 canvas.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
   hoverX = e.clientX - rect.left;
   hoverY = e.clientY - rect.top;
+  if (dragBox) {
+    if (dragBox.handle === "right") {
+      const idxHover = Math.max(0, Math.min(bars.length - 1, lastFirstVis + Math.floor(hoverX / Math.max(lastStepX, 1e-6))));
+      dragBox.box.tEnd = Math.max(dragBox.box.tStart, bars[idxHover][0]);
+    } else {
+      dragBox.box[dragBox.handle] = _priceOfY(hoverY);
+    }
+    draw();
+    return;
+  }
   if (isDragging) {
     _panByPixels(e.clientX - dragStartX);
     return;
