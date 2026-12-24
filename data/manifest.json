@@ -1,0 +1,187 @@
+{
+  "symbols": [
+    "EURUSD",
+    "GBPUSD",
+    "USDJPY",
+    "XAUUSD",
+    "EURJPY"
+  ],
+  "timeframes": [
+    "W1",
+    "D1",
+    "H4",
+    "H1",
+    "M15",
+    "M5",
+    "M1"
+  ],
+  "start": "2016-12-24",
+  "end": "2026-12-24",
+  "files": {
+    "EURUSD": {
+      "W1": {
+        "file": "EURUSD_W1.json",
+        "bars": 522
+      },
+      "D1": {
+        "file": "EURUSD_D1.json",
+        "bars": 2597
+      },
+      "H4": {
+        "file": "EURUSD_H4.json",
+        "bars": 15558
+      },
+      "H1": {
+        "file": "EURUSD_H1.json",
+        "bars": 62144
+      },
+      "M15": {
+        "file": "EURUSD_M15.json",
+        "bars": 100000,
+        "first_date": "2022-12-15"
+      },
+      "M5": {
+        "file": "EURUSD_M5.json",
+        "bars": 100000,
+        "first_date": "2025-08-21"
+      },
+      "M1": {
+        "file": "EURUSD_M1.json",
+        "bars": 100000,
+        "first_date": "2026-09-18"
+      }
+    },
+    "GBPUSD": {
+      "W1": {
+        "file": "GBPUSD_W1.json",
+        "bars": 522
+      },
+      "D1": {
+        "file": "GBPUSD_D1.json",
+        "bars": 2597
+      },
+      "H4": {
+        "file": "GBPUSD_H4.json",
+        "bars": 15558
+      },
+      "H1": {
+        "file": "GBPUSD_H1.json",
+        "bars": 62146
+      },
+      "M15": {
+        "file": "GBPUSD_M15.json",
+        "bars": 100000,
+        "first_date": "2022-12-15"
+      },
+      "M5": {
+        "file": "GBPUSD_M5.json",
+        "bars": 100000,
+        "first_date": "2025-08-21"
+      },
+      "M1": {
+        "file": "GBPUSD_M1.json",
+        "bars": 100000,
+        "first_date": "2026-09-18"
+      }
+    },
+    "USDJPY": {
+      "W1": {
+        "file": "USDJPY_W1.json",
+        "bars": 522
+      },
+      "D1": {
+        "file": "USDJPY_D1.json",
+        "bars": 2598
+      },
+      "H4": {
+        "file": "USDJPY_H4.json",
+        "bars": 15559
+      },
+      "H1": {
+        "file": "USDJPY_H1.json",
+        "bars": 62147
+      },
+      "M15": {
+        "file": "USDJPY_M15.json",
+        "bars": 100000,
+        "first_date": "2022-12-15"
+      },
+      "M5": {
+        "file": "USDJPY_M5.json",
+        "bars": 100000,
+        "first_date": "2025-08-22"
+      },
+      "M1": {
+        "file": "USDJPY_M1.json",
+        "bars": 100000,
+        "first_date": "2026-09-18"
+      }
+    },
+    "XAUUSD": {
+      "W1": {
+        "file": "XAUUSD_W1.json",
+        "bars": 522
+      },
+      "D1": {
+        "file": "XAUUSD_D1.json",
+        "bars": 2580
+      },
+      "H4": {
+        "file": "XAUUSD_H4.json",
+        "bars": 15438
+      },
+      "H1": {
+        "file": "XAUUSD_H1.json",
+        "bars": 58783
+      },
+      "M15": {
+        "file": "XAUUSD_M15.json",
+        "bars": 100000,
+        "first_date": "2022-09-20"
+      },
+      "M5": {
+        "file": "XAUUSD_M5.json",
+        "bars": 100000,
+        "first_date": "2025-07-17"
+      },
+      "M1": {
+        "file": "XAUUSD_M1.json",
+        "bars": 100000,
+        "first_date": "2026-09-10"
+      }
+    },
+    "EURJPY": {
+      "W1": {
+        "file": "EURJPY_W1.json",
+        "bars": 522
+      },
+      "D1": {
+        "file": "EURJPY_D1.json",
+        "bars": 2597
+      },
+      "H4": {
+        "file": "EURJPY_H4.json",
+        "bars": 15558
+      },
+      "H1": {
+        "file": "EURJPY_H1.json",
+        "bars": 62148
+      },
+      "M15": {
+        "file": "EURJPY_M15.json",
+        "bars": 100000,
+        "first_date": "2022-12-15"
+      },
+      "M5": {
+        "file": "EURJPY_M5.json",
+        "bars": 100000,
+        "first_date": "2025-08-22"
+      },
+      "M1": {
+        "file": "EURJPY_M1.json",
+        "bars": 100000,
+        "first_date": "2026-09-18"
+      }
+    }
+  }
+}

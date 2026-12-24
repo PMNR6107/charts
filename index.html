@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SENTINEL-FX — 10-Year Candlestick Replay</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #2a313c;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --bull: #26a69a;
+    --bear: #ef5350;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 700; font-size: 14px; letter-spacing: 0.4px; margin-right: 8px; color: #58a6ff; }
+  select, button, input[type="date"], input[type="range"] {
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: #58a6ff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary.playing { background: #d97706; border-color: #d97706; }
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+  .hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 14px;
+    background: #0f141b;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud strong { color: var(--text); font-weight: 600; }
+  .canvas-wrap { position: relative; flex: 1; min-height: 0; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 14px; pointer-events: none;
+  }
+  label.inline { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="brand">SENTINEL-FX 10Y REPLAY</span>
+    <select id="symSel"></select>
+    <select id="tfSel"></select>
+    <div class="sep"></div>
+    <label class="inline">Start <input type="date" id="startDate" value="2016-12-24" /></label>
+    <button id="btnReset" title="Reset to start date">⏮ Reset</button>
+    <button id="btnBack" title="Step back 1 candle">◀ -1</button>
+    <button id="btnPlay" class="primary">▶ Play</button>
+    <button id="btnStep" title="Produce next 1 candle">⏭ +1</button>
+    <div class="sep"></div>
+    <label class="inline">Speed <input type="range" id="speedRange" min="1" max="30" value="4" style="width:90px;padding:0;" /> <span id="speedLbl">4 c/s</span></label>
+    <div class="sep"></div>
+    <button id="btnZoomOut">−</button>
+    <button id="btnZoomIn">+</button>
+  </div>
+
+  <div class="hud">
+    <div id="ohlcHud">Loading data…</div>
+    <div id="progHud">—</div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="chart"></canvas>
+    <div class="empty" id="emptyMsg" style="display:none;"></div>
+  </div>
+
+<script>
+const canvas = document.getElementById("chart");
+const ctx = canvas.getContext("2d");
+const symSel = document.getElementById("symSel");
+const tfSel = document.getElementById("tfSel");
+const startDate = document.getElementById("startDate");
+const btnPlay = document.getElementById("btnPlay");
+const btnStep = document.getElementById("btnStep");
+const btnBack = document.getElementById("btnBack");
+const btnReset = document.getElementById("btnReset");
+const btnZoomIn = document.getElementById("btnZoomIn");
+const btnZoomOut = document.getElementById("btnZoomOut");
+const speedRange = document.getElementById("speedRange");
+const speedLbl = document.getElementById("speedLbl");
+const ohlcHud = document.getElementById("ohlcHud");
+const progHud = document.getElementById("progHud");
+const emptyMsg = document.getElementById("emptyMsg");
+
+let manifest = null;
+let bars = [];          // [unix, o, h, l, c, v]
+let curIdx = 0;         // last visible candle index (inclusive)
+let startIdx = 0;
+let visibleCount = 120;
+let timer = null;
+let hoverX = null, hoverY = null;
+
+function fmtDate(sec) {
+  const d = new Date(sec * 1000);
+  return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
+function fmtPrice(p) {
+  const sym = symSel.value || "";
+  if (sym.includes("JPY")) return p.toFixed(3);
+  if (sym.includes("XAU")) return p.toFixed(2);
+  return p.toFixed(5);
+}
+
+function stopPlay() {
+  if (timer) { clearInterval(timer); timer = null; }
+  btnPlay.textContent = "▶ Play";
+  btnPlay.classList.remove("playing");
+}
+
+function startPlay() {
+  if (!bars.length) return;
+  if (curIdx >= bars.length - 1) return;
+  stopPlay();
+  const ms = Math.max(25, Math.round(1000 / Number(speedRange.value)));
+  btnPlay.textContent = "⏸ Pause";
+  btnPlay.classList.add("playing");
+  timer = setInterval(() => {
+    if (curIdx < bars.length - 1) {
+      curIdx++;
+      draw();
+    } else {
+      stopPlay();
+    }
+  }, ms);
+}
+
+function findStartIndex(dateStr) {
+  const target = Math.floor(new Date(dateStr + "T00:00:00Z").getTime() / 1000);
+  for (let i = 0; i < bars.length; i++) {
+    if (bars[i][0] >= target) return i;
+  }
+  return Math.max(0, bars.length - 1);
+}
+
+async function loadSeries() {
+  stopPlay();
+  const sym = symSel.value;
+  const tf = tfSel.value;
+  const meta = manifest?.files?.[sym]?.[tf];
+  if (!meta) {
+    bars = [];
+    emptyMsg.style.display = "flex";
+    emptyMsg.textContent = `No data exported for ${sym} ${tf}.`;
+    draw();
+    return;
+  }
+  emptyMsg.style.display = "none";
+  ohlcHud.textContent = `Loading ${sym} ${tf}…`;
+  const resp = await fetch(`data/${meta.file}`);
+  bars = await resp.json();
+  startIdx = findStartIndex(startDate.value);
+  curIdx = startIdx;
+  draw();
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function draw() {
+  const w = canvas.parentElement.clientWidth;
+  const h = canvas.parentElement.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  if (!bars.length) return;
+
+  const padR = 78, padT = 18, padB = 28;
+  const plotW = Math.max(10, w - padR);
+  const plotH = Math.max(10, h - padT - padB);
+
+  const firstVis = Math.max(0, curIdx - visibleCount + 1);
+  const slice = bars.slice(firstVis, curIdx + 1);
+  let lo = Infinity, hi = -Infinity;
+  for (const b of slice) {
+    if (b[3] < lo) lo = b[3];
+    if (b[2] > hi) hi = b[2];
+  }
+  const margin = Math.max((hi - lo) * 0.08, 1e-5);
+  lo -= margin; hi += margin;
+  const yOf = (p) => padT + ((hi - p) / (hi - lo)) * plotH;
+
+  // Grid + price axis
+  ctx.strokeStyle = "#1f2630";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#8b949e";
+  ctx.font = "11px sans-serif";
+  for (let i = 0; i <= 5; i++) {
+    const p = lo + (hi - lo) * (i / 5);
+    const y = yOf(p);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+    ctx.fillText(fmtPrice(p), plotW + 6, y + 4);
+  }
+
+  // Candles
+  const stepX = plotW / visibleCount;
+  const bodyW = Math.max(1, stepX * 0.68);
+  for (let i = 0; i < slice.length; i++) {
+    const [t, o, hiB, loB, c] = slice[i];
+    const x = i * stepX + stepX / 2;
+    const bull = c >= o;
+    const col = bull ? "#26a69a" : "#ef5350";
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x, yOf(hiB));
+    ctx.lineTo(x, yOf(loB));
+    ctx.stroke();
+    const yO = yOf(o), yC = yOf(c);
+    const yTop = Math.min(yO, yC);
+    const bH = Math.max(1, Math.abs(yC - yO));
+    ctx.fillRect(x - bodyW / 2, yTop, bodyW, bH);
+  }
+
+  // Current candle line
+  const last = bars[curIdx];
+  const lastY = yOf(last[4]);
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = "#58a6ff";
+  ctx.beginPath(); ctx.moveTo(0, lastY); ctx.lineTo(plotW, lastY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#1f6feb";
+  ctx.fillRect(plotW + 2, lastY - 9, padR - 4, 18);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(fmtPrice(last[4]), plotW + 6, lastY + 4);
+
+  // Date ticks
+  ctx.fillStyle = "#8b949e";
+  const tickEvery = Math.max(1, Math.floor(slice.length / 6));
+  for (let i = 0; i < slice.length; i += tickEvery) {
+    const x = i * stepX;
+    const lbl = new Date(slice[i][0] * 1000).toISOString().slice(0, 10);
+    ctx.fillText(lbl, x + 2, h - 8);
+  }
+
+  // Crosshair
+  let hudBar = last;
+  if (hoverX !== null && hoverX < plotW && hoverY < plotH + padT) {
+    ctx.strokeStyle = "rgba(139,148,158,0.45)";
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(hoverX, 0); ctx.lineTo(hoverX, h - padB); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, hoverY); ctx.lineTo(plotW, hoverY); ctx.stroke();
+    ctx.setLineDash([]);
+    const idxHover = Math.floor(hoverX / stepX);
+    if (idxHover >= 0 && idxHover < slice.length) hudBar = slice[idxHover];
+  }
+
+  ohlcHud.innerHTML =
+    `<strong>${symSel.value} ${tfSel.value}</strong> &nbsp;|&nbsp; ${fmtDate(hudBar[0])} &nbsp;|&nbsp; ` +
+    `O: <strong>${fmtPrice(hudBar[1])}</strong> H: <strong>${fmtPrice(hudBar[2])}</strong> ` +
+    `L: <strong>${fmtPrice(hudBar[3])}</strong> C: <strong>${fmtPrice(hudBar[4])}</strong>`;
+  progHud.textContent = `Candle ${curIdx - startIdx + 1} / ${bars.length - startIdx}  (total loaded: ${bars.length})`;
+}
+
+btnPlay.onclick = () => (timer ? stopPlay() : startPlay());
+btnStep.onclick = () => { stopPlay(); if (curIdx < bars.length - 1) { curIdx++; draw(); } };
+btnBack.onclick = () => { stopPlay(); if (curIdx > 0) { curIdx--; draw(); } };
+btnReset.onclick = () => { stopPlay(); startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
+btnZoomIn.onclick = () => { visibleCount = Math.max(20, Math.round(visibleCount * 0.75)); draw(); };
+btnZoomOut.onclick = () => { visibleCount = Math.min(600, Math.round(visibleCount * 1.33)); draw(); };
+speedRange.oninput = () => { speedLbl.textContent = `${speedRange.value} c/s`; if (timer) startPlay(); };
+symSel.onchange = loadSeries;
+tfSel.onchange = loadSeries;
+startDate.onchange = () => { stopPlay(); startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  hoverX = e.clientX - rect.left;
+  hoverY = e.clientY - rect.top;
+  draw();
+});
+canvas.addEventListener("mouseleave", () => { hoverX = null; hoverY = null; draw(); });
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  visibleCount = e.deltaY < 0
+    ? Math.max(20, Math.round(visibleCount * 0.85))
+    : Math.min(600, Math.round(visibleCount * 1.18));
+  draw();
+}, { passive: false });
+
+window.addEventListener("resize", resizeCanvas);
+
+(async function init() {
+  const r = await fetch("data/manifest.json");
+  manifest = await r.json();
+  symSel.innerHTML = manifest.symbols.map(s => `<option value="${s}">${s}</option>`).join("");
+  tfSel.innerHTML = manifest.timeframes.map(t => `<option value="${t}" ${t === "D1" ? "selected" : ""}>${t}</option>`).join("");
+  resizeCanvas();
+  await loadSeries();
+})();
+</script>
+</body>
+</html>
