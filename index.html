@@ -85,6 +85,7 @@
     <div class="sep"></div>
     <button id="btnZoomOut">−</button>
     <button id="btnZoomIn">+</button>
+    <button id="btnLatest" title="Jump back to latest candle">→| Latest</button>
   </div>
 
   <div class="hud">
@@ -109,6 +110,7 @@ const btnBack = document.getElementById("btnBack");
 const btnReset = document.getElementById("btnReset");
 const btnZoomIn = document.getElementById("btnZoomIn");
 const btnZoomOut = document.getElementById("btnZoomOut");
+const btnLatest = document.getElementById("btnLatest");
 const speedRange = document.getElementById("speedRange");
 const speedLbl = document.getElementById("speedLbl");
 const ohlcHud = document.getElementById("ohlcHud");
@@ -120,6 +122,10 @@ let bars = [];          // [unix, o, h, l, c, v]
 let curIdx = 0;         // last visible candle index (inclusive)
 let startIdx = 0;
 let visibleCount = 120;
+let panOffset = 0;      // how many candles panned LEFT of curIdx (>= 0)
+let isDragging = false;
+let dragStartX = 0;
+let dragStartPan = 0;
 let timer = null;
 let hoverX = null, hoverY = null;
 
@@ -184,6 +190,7 @@ async function loadSeries() {
   bars = await resp.json();
   startIdx = findStartIndex(startDate.value);
   curIdx = startIdx;
+  panOffset = 0;
   draw();
 }
 
@@ -206,8 +213,11 @@ function draw() {
   const plotW = Math.max(10, w - padR);
   const plotH = Math.max(10, h - padT - padB);
 
-  const firstVis = Math.max(0, curIdx - visibleCount + 1);
-  const slice = bars.slice(firstVis, curIdx + 1);
+  const maxPan = Math.max(0, curIdx - Math.min(curIdx, visibleCount - 1));
+  panOffset = Math.max(0, Math.min(panOffset, maxPan));
+  const endVis = curIdx - panOffset;
+  const firstVis = Math.max(0, endVis - visibleCount + 1);
+  const slice = bars.slice(firstVis, endVis + 1);
   let lo = Infinity, hi = -Infinity;
   for (const b of slice) {
     if (b[3] < lo) lo = b[3];
@@ -289,23 +299,60 @@ function draw() {
   progHud.textContent = `Candle ${curIdx - startIdx + 1} / ${bars.length - startIdx}  (total loaded: ${bars.length})`;
 }
 
-btnPlay.onclick = () => (timer ? stopPlay() : startPlay());
-btnStep.onclick = () => { stopPlay(); if (curIdx < bars.length - 1) { curIdx++; draw(); } };
-btnBack.onclick = () => { stopPlay(); if (curIdx > 0) { curIdx--; draw(); } };
-btnReset.onclick = () => { stopPlay(); startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
+btnPlay.onclick = () => { panOffset = 0; timer ? stopPlay() : startPlay(); };
+btnStep.onclick = () => { stopPlay(); panOffset = 0; if (curIdx < bars.length - 1) { curIdx++; draw(); } };
+btnBack.onclick = () => { stopPlay(); panOffset = 0; if (curIdx > 0) { curIdx--; draw(); } };
+btnReset.onclick = () => { stopPlay(); panOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
 btnZoomIn.onclick = () => { visibleCount = Math.max(20, Math.round(visibleCount * 0.75)); draw(); };
 btnZoomOut.onclick = () => { visibleCount = Math.min(600, Math.round(visibleCount * 1.33)); draw(); };
+btnLatest.onclick = () => { panOffset = 0; draw(); };
 speedRange.oninput = () => { speedLbl.textContent = `${speedRange.value} c/s`; if (timer) startPlay(); };
 symSel.onchange = loadSeries;
 tfSel.onchange = loadSeries;
-startDate.onchange = () => { stopPlay(); startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
+startDate.onchange = () => { stopPlay(); panOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
 
+function _panByPixels(dx) {
+  const w = Math.max(10, canvas.parentElement.clientWidth - 78);
+  const stepX = w / visibleCount;
+  const deltaBars = Math.round(dx / Math.max(stepX, 1e-6));
+  const maxPan = Math.max(0, curIdx);
+  panOffset = Math.max(0, Math.min(maxPan, dragStartPan + deltaBars));
+  draw();
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  isDragging = true;
+  dragStartX = e.clientX;
+  dragStartPan = panOffset;
+  canvas.style.cursor = "grabbing";
+});
+window.addEventListener("mouseup", () => {
+  isDragging = false;
+  canvas.style.cursor = "crosshair";
+});
 canvas.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
   hoverX = e.clientX - rect.left;
   hoverY = e.clientY - rect.top;
+  if (isDragging) {
+    _panByPixels(e.clientX - dragStartX);
+    return;
+  }
   draw();
 });
+canvas.addEventListener("touchstart", (e) => {
+  if (e.touches.length === 1) {
+    isDragging = true;
+    dragStartX = e.touches[0].clientX;
+    dragStartPan = panOffset;
+  }
+}, { passive: true });
+canvas.addEventListener("touchmove", (e) => {
+  if (isDragging && e.touches.length === 1) {
+    _panByPixels(e.touches[0].clientX - dragStartX);
+  }
+}, { passive: true });
+canvas.addEventListener("touchend", () => { isDragging = false; });
 canvas.addEventListener("mouseleave", () => { hoverX = null; hoverY = null; draw(); });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
