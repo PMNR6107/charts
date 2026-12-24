@@ -130,9 +130,12 @@ let curIdx = 0;         // last visible candle index (inclusive)
 let startIdx = 0;
 let visibleCount = 120;
 let panOffset = 0;      // how many candles panned LEFT of curIdx (>= 0)
+let pricePanOffset = 0; // vertical pan offset in price units
 let isDragging = false;
 let dragStartX = 0;
+let dragStartY = 0;
 let dragStartPan = 0;
+let dragStartPricePan = 0;
 let timer = null;
 let hoverX = null, hoverY = null;
 // Risk/Reward TP/SL Position Boxes
@@ -266,7 +269,8 @@ function draw() {
     if (b[2] > hi) hi = b[2];
   }
   const margin = Math.max((hi - lo) * 0.08, 1e-5);
-  lo -= margin; hi += margin;
+  lo = lo - margin + pricePanOffset;
+  hi = hi + margin + pricePanOffset;
   lastLo = lo; lastHi = hi; lastPlotW = plotW; lastPlotH = plotH; lastPadT = padT;
   lastFirstVis = firstVis; lastStepX = plotW / visibleCount;
   const yOf = (p) => padT + ((hi - p) / (hi - lo)) * plotH;
@@ -383,18 +387,21 @@ btnBack.onclick = () => { stopPlay(); panOffset = 0; if (curIdx > 0) { curIdx--;
 btnReset.onclick = () => { stopPlay(); panOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
 btnZoomIn.onclick = () => { visibleCount = Math.max(20, Math.round(visibleCount * 0.75)); draw(); };
 btnZoomOut.onclick = () => { visibleCount = Math.min(600, Math.round(visibleCount * 1.33)); draw(); };
-btnLatest.onclick = () => { panOffset = 0; draw(); };
+btnLatest.onclick = () => { panOffset = 0; pricePanOffset = 0; draw(); };
 speedRange.oninput = () => { speedLbl.textContent = `${speedRange.value} c/s`; if (timer) startPlay(); };
-symSel.onchange = () => loadSeries(bars[curIdx] ? bars[curIdx][0] : null);
-tfSel.onchange = () => loadSeries(bars[curIdx] ? bars[curIdx][0] : null);
-startDate.onchange = () => { stopPlay(); panOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
+symSel.onchange = () => { pricePanOffset = 0; loadSeries(bars[curIdx] ? bars[curIdx][0] : null); };
+tfSel.onchange = () => { pricePanOffset = 0; loadSeries(bars[curIdx] ? bars[curIdx][0] : null); };
+startDate.onchange = () => { stopPlay(); panOffset = 0; pricePanOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
 
-function _panByPixels(dx) {
+function _panByPixels(dx, dy) {
   const w = Math.max(10, canvas.parentElement.clientWidth - 78);
   const stepX = w / visibleCount;
   const deltaBars = Math.round(dx / Math.max(stepX, 1e-6));
   const maxPan = Math.max(0, curIdx);
   panOffset = Math.max(0, Math.min(maxPan, dragStartPan + deltaBars));
+  const priceRange = Math.max(lastHi - lastLo, 1e-9);
+  const deltaPrice = (dy / Math.max(lastPlotH, 1)) * priceRange;
+  pricePanOffset = dragStartPricePan + deltaPrice;
   draw();
 }
 
@@ -463,7 +470,9 @@ canvas.addEventListener("mousedown", (e) => {
 
   isDragging = true;
   dragStartX = e.clientX;
+  dragStartY = e.clientY;
   dragStartPan = panOffset;
+  dragStartPricePan = pricePanOffset;
   canvas.style.cursor = "grabbing";
 });
 window.addEventListener("mouseup", () => {
@@ -486,7 +495,7 @@ canvas.addEventListener("mousemove", (e) => {
     return;
   }
   if (isDragging) {
-    _panByPixels(e.clientX - dragStartX);
+    _panByPixels(e.clientX - dragStartX, e.clientY - dragStartY);
     return;
   }
   draw();
@@ -495,12 +504,14 @@ canvas.addEventListener("touchstart", (e) => {
   if (e.touches.length === 1) {
     isDragging = true;
     dragStartX = e.touches[0].clientX;
+    dragStartY = e.touches[0].clientY;
     dragStartPan = panOffset;
+    dragStartPricePan = pricePanOffset;
   }
 }, { passive: true });
 canvas.addEventListener("touchmove", (e) => {
   if (isDragging && e.touches.length === 1) {
-    _panByPixels(e.touches[0].clientX - dragStartX);
+    _panByPixels(e.touches[0].clientX - dragStartX, e.touches[0].clientY - dragStartY);
   }
 }, { passive: true });
 canvas.addEventListener("touchend", () => { isDragging = false; });
