@@ -192,7 +192,7 @@ function findStartIndex(dateStr) {
   return Math.max(0, bars.length - 1);
 }
 
-async function loadSeries() {
+async function loadSeries(preserveTimeSec = null) {
   stopPlay();
   const sym = symSel.value;
   const tf = tfSel.value;
@@ -209,7 +209,16 @@ async function loadSeries() {
   const resp = await fetch(`data/${meta.file}`);
   bars = await resp.json();
   startIdx = findStartIndex(startDate.value);
-  curIdx = startIdx;
+  if (preserveTimeSec !== null && bars.length) {
+    let idx = startIdx;
+    for (let i = 0; i < bars.length; i++) {
+      if (bars[i][0] <= preserveTimeSec) idx = i;
+      else break;
+    }
+    curIdx = Math.max(0, Math.min(bars.length - 1, idx));
+  } else {
+    curIdx = startIdx;
+  }
   panOffset = 0;
   draw();
 }
@@ -326,8 +335,8 @@ btnZoomIn.onclick = () => { visibleCount = Math.max(20, Math.round(visibleCount 
 btnZoomOut.onclick = () => { visibleCount = Math.min(600, Math.round(visibleCount * 1.33)); draw(); };
 btnLatest.onclick = () => { panOffset = 0; draw(); };
 speedRange.oninput = () => { speedLbl.textContent = `${speedRange.value} c/s`; if (timer) startPlay(); };
-symSel.onchange = loadSeries;
-tfSel.onchange = loadSeries;
+symSel.onchange = () => loadSeries(bars[curIdx] ? bars[curIdx][0] : null);
+tfSel.onchange = () => loadSeries(bars[curIdx] ? bars[curIdx][0] : null);
 startDate.onchange = () => { stopPlay(); panOffset = 0; startIdx = findStartIndex(startDate.value); curIdx = startIdx; draw(); };
 
 function _panByPixels(dx) {
