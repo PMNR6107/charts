@@ -362,16 +362,43 @@ function draw() {
     ctx.fillText(fmtAxisTick(slice[i][0]), x + 2, h - 8);
   }
 
-  // Crosshair
+  // Crosshair + TradingView-style bottom date/time pill & right price pill
   let hudBar = last;
   if (hoverX !== null && hoverX < plotW && hoverY < plotH + padT) {
-    ctx.strokeStyle = "rgba(139,148,158,0.45)";
+    ctx.strokeStyle = "rgba(139,148,158,0.5)";
     ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(hoverX, 0); ctx.lineTo(hoverX, h - padB); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, hoverY); ctx.lineTo(plotW, hoverY); ctx.stroke();
     ctx.setLineDash([]);
     const idxHover = Math.floor(hoverX / stepX);
     if (idxHover >= 0 && idxHover < slice.length) hudBar = slice[idxHover];
+
+    // Right-axis price pill
+    const hPrice = hi - ((hoverY - padT) / Math.max(plotH, 1)) * (hi - lo);
+    ctx.fillStyle = "#30363d";
+    ctx.fillRect(plotW + 2, hoverY - 9, padR - 4, 18);
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(fmtPrice(hPrice), plotW + 6, hoverY + 4);
+
+    // Bottom-axis full date/month/year + UTC & IST pill
+    const hd = new Date(hudBar[0] * 1000);
+    const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const dStr = `${String(hd.getUTCDate()).padStart(2, "0")} ${months[hd.getUTCMonth()]} ${hd.getUTCFullYear()}`;
+    const uHm = hd.toISOString().slice(11, 16);
+    const iHm = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
+    }).format(hd);
+    const pillTxt = (tfSel.value === "D1" || tfSel.value === "W1")
+      ? dStr
+      : `${dStr} · ${uHm}U / ${iHm}I`;
+    ctx.font = "11px sans-serif";
+    const tw = ctx.measureText(pillTxt).width + 14;
+    const px = Math.max(2, Math.min(plotW - tw, hoverX - tw / 2));
+    ctx.fillStyle = "#30363d";
+    ctx.fillRect(px, h - padB + 4, tw, 19);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(pillTxt, px + 7, h - padB + 17);
   }
 
   ohlcHud.innerHTML =
