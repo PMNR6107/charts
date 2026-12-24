@@ -458,16 +458,62 @@ function _hitTestBox(x, y) {
     const bx = posBoxes[i];
     const x1 = Math.max(0, xOfT(bx.tStart));
     const x2 = Math.min(lastPlotW, Math.max(x1 + 36, xOfT(bx.tEnd)));
-    if (x < x1 - 6 || x > x2 + 6) continue;
+    if (x < x1 - 10 || x > x2 + 10) continue;
     const yTP = lastPadT + ((lastHi - bx.tp) / (lastHi - lastLo)) * lastPlotH;
     const ySL = lastPadT + ((lastHi - bx.sl) / (lastHi - lastLo)) * lastPlotH;
     const yE = lastPadT + ((lastHi - bx.entry) / (lastHi - lastLo)) * lastPlotH;
-    if (Math.abs(y - yTP) <= 8) return { box: bx, handle: "tp" };
-    if (Math.abs(y - ySL) <= 8) return { box: bx, handle: "sl" };
-    if (Math.abs(y - yE) <= 8) return { box: bx, handle: "entry" };
-    if (Math.abs(x - x2) <= 8 && y >= Math.min(yTP, ySL) && y <= Math.max(yTP, ySL)) return { box: bx, handle: "right" };
+    const yMin = Math.min(yTP, ySL, yE);
+    const yMax = Math.max(yTP, ySL, yE);
+    if (y < yMin - 12 || y > yMax + 12) continue;
+    if (Math.abs(y - yTP) <= 12) return { box: bx, handle: "tp" };
+    if (Math.abs(y - ySL) <= 12) return { box: bx, handle: "sl" };
+    if (Math.abs(y - yE) <= 12) return { box: bx, handle: "entry" };
+    if (Math.abs(x - x2) <= 12) return { box: bx, handle: "right" };
+    if (Math.abs(x - x1) <= 12) return { box: bx, handle: "left" };
+    return {
+      box: bx,
+      handle: "move",
+      startX: x,
+      startY: y,
+      origEntry: bx.entry,
+      origTp: bx.tp,
+      origSl: bx.sl,
+      origIStart: Math.max(0, Math.min(bars.length - 1, _barIdxAtTime(bx.tStart))),
+      origIEnd: Math.max(0, Math.min(bars.length - 1, _barIdxAtTime(bx.tEnd))),
+    };
   }
   return null;
+}
+
+function _barIdxAtTime(tSec) {
+  for (let i = 0; i < bars.length; i++) {
+    if (bars[i][0] >= tSec) return i;
+  }
+  return Math.max(0, bars.length - 1);
+}
+
+function _applyBoxDrag(x, y) {
+  if (!dragBox) return;
+  if (dragBox.handle === "right") {
+    const idxH = Math.max(0, Math.min(bars.length - 1, lastFirstVis + Math.floor(x / Math.max(lastStepX, 1e-6))));
+    dragBox.box.tEnd = Math.max(dragBox.box.tStart, bars[idxH][0]);
+  } else if (dragBox.handle === "left") {
+    const idxH = Math.max(0, Math.min(bars.length - 1, lastFirstVis + Math.floor(x / Math.max(lastStepX, 1e-6))));
+    dragBox.box.tStart = Math.min(dragBox.box.tEnd, bars[idxH][0]);
+  } else if (dragBox.handle === "move") {
+    const dPrice = _priceOfY(y) - _priceOfY(dragBox.startY);
+    const dBars = Math.round((x - dragBox.startX) / Math.max(lastStepX, 1e-6));
+    const i1 = Math.max(0, Math.min(bars.length - 1, dragBox.origIStart + dBars));
+    const i2 = Math.max(i1, Math.min(bars.length - 1, dragBox.origIEnd + dBars));
+    dragBox.box.entry = dragBox.origEntry + dPrice;
+    dragBox.box.tp = dragBox.origTp + dPrice;
+    dragBox.box.sl = dragBox.origSl + dPrice;
+    dragBox.box.tStart = bars[i1][0];
+    dragBox.box.tEnd = bars[i2][0];
+  } else {
+    dragBox.box[dragBox.handle] = _priceOfY(y);
+  }
+  draw();
 }
 
 canvas.addEventListener("mousedown", (e) => {
@@ -493,7 +539,9 @@ canvas.addEventListener("mousedown", (e) => {
   const hit = _hitTestBox(x, y);
   if (hit) {
     dragBox = hit;
-    canvas.style.cursor = hit.handle === "right" ? "ew-resize" : "ns-resize";
+    canvas.style.cursor = (hit.handle === "right" || hit.handle === "left")
+      ? "ew-resize"
+      : (hit.handle === "move" ? "move" : "ns-resize");
     return;
   }
 
@@ -514,23 +562,28 @@ canvas.addEventListener("mousemove", (e) => {
   hoverX = e.clientX - rect.left;
   hoverY = e.clientY - rect.top;
   if (dragBox) {
-    if (dragBox.handle === "right") {
-      const idxHover = Math.max(0, Math.min(bars.length - 1, lastFirstVis + Math.floor(hoverX / Math.max(lastStepX, 1e-6))));
-      dragBox.box.tEnd = Math.max(dragBox.box.tStart, bars[idxHover][0]);
-    } else {
-      dragBox.box[dragBox.handle] = _priceOfY(hoverY);
-    }
-    draw();
+    _applyBoxDrag(hoverX, hoverY);
     return;
   }
   if (isDragging) {
     _panByPixels(e.clientX - dragStartX, e.clientY - dragStartY);
     return;
   }
+  // Hover cursor feedback over box handles
+  if (!drawMode && bars.length) {
+    const h = _hitTestBox(hoverX, hoverY);
+    canvas.style.cursor = !h ? "crosshair"
+      : ((h.handle === "right" || h.handle === "left") ? "ew-resize" : (h.handle === "move" ? "move" : "ns-resize"));
+  }
   draw();
 });
 canvas.addEventListener("touchstart", (e) => {
   if (e.touches.length === 1) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.touches[0].clientX - rect.left;
+    const y = e.touches[0].clientY - rect.top;
+    const hit = _hitTestBox(x, y);
+    if (hit) { dragBox = hit; return; }
     isDragging = true;
     dragStartX = e.touches[0].clientX;
     dragStartY = e.touches[0].clientY;
@@ -539,11 +592,18 @@ canvas.addEventListener("touchstart", (e) => {
   }
 }, { passive: true });
 canvas.addEventListener("touchmove", (e) => {
-  if (isDragging && e.touches.length === 1) {
-    _panByPixels(e.touches[0].clientX - dragStartX, e.touches[0].clientY - dragStartY);
+  if (e.touches.length === 1) {
+    if (dragBox) {
+      const rect = canvas.getBoundingClientRect();
+      _applyBoxDrag(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top);
+      return;
+    }
+    if (isDragging) {
+      _panByPixels(e.touches[0].clientX - dragStartX, e.touches[0].clientY - dragStartY);
+    }
   }
 }, { passive: true });
-canvas.addEventListener("touchend", () => { isDragging = false; });
+canvas.addEventListener("touchend", () => { isDragging = false; dragBox = null; });
 canvas.addEventListener("mouseleave", () => { hoverX = null; hoverY = null; draw(); });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
