@@ -314,32 +314,50 @@ function draw() {
     ctx.fillRect(x - bodyW / 2, yTop, bodyW, bH);
   }
 
-  // Draw Long/Short TP & SL Position Boxes
+  // Draw Long/Short TP & SL Position Boxes (auto-stops horizontally when TP or SL hits!)
   for (const bx of posBoxes) {
+    // Check candles strictly after tStart up to current replay candle curIdx (SL checked before TP)
+    let hit = null;
+    let hitTime = null;
+    for (let i = 0; i <= curIdx; i++) {
+      const bar = bars[i];
+      if (bar[0] <= bx.tStart) continue;
+      const hiB = bar[2], loB = bar[3];
+      if (bx.side === "long") {
+        if (loB <= bx.sl) { hit = "SL"; hitTime = bar[0]; break; }
+        if (hiB >= bx.tp) { hit = "TP"; hitTime = bar[0]; break; }
+      } else {
+        if (hiB >= bx.sl) { hit = "SL"; hitTime = bar[0]; break; }
+        if (loB <= bx.tp) { hit = "TP"; hitTime = bar[0]; break; }
+      }
+    }
+    const endTime = hitTime !== null ? hitTime : Math.max(bx.tEnd, bars[curIdx][0]);
     const x1 = Math.max(0, xOfTime(bx.tStart));
-    const x2 = Math.min(plotW, Math.max(x1 + 36, xOfTime(bx.tEnd)));
+    const x2 = Math.min(plotW, Math.max(x1 + 36, xOfTime(endTime)));
     if (x2 <= 0 || x1 >= plotW) continue;
     const bw = x2 - x1;
     const yE = yOf(bx.entry), yTP = yOf(bx.tp), ySL = yOf(bx.sl);
     // TP zone (green)
-    ctx.fillStyle = "rgba(38, 166, 154, 0.24)";
+    ctx.fillStyle = hit === "TP" ? "rgba(38, 166, 154, 0.36)" : "rgba(38, 166, 154, 0.22)";
     ctx.fillRect(x1, Math.min(yE, yTP), bw, Math.max(1, Math.abs(yTP - yE)));
     ctx.strokeStyle = "#26a69a";
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = hit === "TP" ? 2 : 1.5;
     ctx.strokeRect(x1, Math.min(yE, yTP), bw, Math.max(1, Math.abs(yTP - yE)));
     // SL zone (red)
-    ctx.fillStyle = "rgba(239, 83, 80, 0.24)";
+    ctx.fillStyle = hit === "SL" ? "rgba(239, 83, 80, 0.36)" : "rgba(239, 83, 80, 0.22)";
     ctx.fillRect(x1, Math.min(yE, ySL), bw, Math.max(1, Math.abs(ySL - yE)));
     ctx.strokeStyle = "#ef5350";
+    ctx.lineWidth = hit === "SL" ? 2 : 1.5;
     ctx.strokeRect(x1, Math.min(yE, ySL), bw, Math.max(1, Math.abs(ySL - yE)));
     // Labels
     const risk = Math.abs(bx.entry - bx.sl);
     const reward = Math.abs(bx.tp - bx.entry);
     const rr = risk > 0 ? (reward / risk).toFixed(2) : "—";
-    ctx.fillStyle = "#e6edf3";
+    const statusTag = hit ? `  [${hit} HIT]` : "";
+    ctx.fillStyle = hit === "TP" ? "#5eead4" : (hit === "SL" ? "#fca5a5" : "#e6edf3");
     ctx.font = "11px sans-serif";
     ctx.fillText(`TP ${fmtPrice(bx.tp)}`, x1 + 5, yTP + (bx.side === "long" ? 12 : -4));
-    ctx.fillText(`${bx.side.toUpperCase()} ${fmtPrice(bx.entry)}  (R:R ${rr})`, x1 + 5, yE - 4);
+    ctx.fillText(`${bx.side.toUpperCase()} ${fmtPrice(bx.entry)}  (R:R ${rr})${statusTag}`, x1 + 5, yE - 4);
     ctx.fillText(`SL ${fmtPrice(bx.sl)}`, x1 + 5, ySL + (bx.side === "long" ? -4 : 12));
   }
 
